@@ -46,6 +46,7 @@ jobs:
           test "${#packages[@]}" -eq 1
           pacman -U --noconfirm "${packages[0]}"
           desktop-file-validate /usr/share/applications/it.mijorus.gearlever.desktop
+          cmp /source/src/assets/demo.AppImage /usr/share/gearlever/gearlever/assets/demo.AppImage
           runuser -u builder -- env GSETTINGS_BACKEND=memory gearlever --help | grep -- --list-installed
           install -m 644 "${packages[0]}" /dist/
           chown "$1" /dist/"${packages[0]}"
