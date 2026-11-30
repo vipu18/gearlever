@@ -3,6 +3,8 @@ pkgver=$(sed -n "s/^[[:space:]]*version: '\([^']*\)'.*/\1/p" "$startdir/../../me
 pkgrel=1
 pkgdesc='Manage AppImages with ease'
 arch=('x86_64')
+# Stripping the bundled demo AppImage would damage its filesystem payload.
+options=('!strip' '!debug')
 url='https://gearlever.mijorus.it/'
 license=('GPL-3.0-or-later')
 depends=('7zip' 'binutils' 'dconf' 'fuse2' 'gtk4' 'hicolor-icon-theme'
@@ -29,4 +31,5 @@ package() {
     python -m pip install --no-deps --no-index --no-build-isolation --no-compile \
         --target "$pkgdir/usr/share/gearlever" \
         "$srcdir/${source[0]##*/}" "$srcdir/${source[1]##*/}"
+    rm -f "$pkgdir/usr/share/gearlever/"*.dist-info/direct_url.json
 }
