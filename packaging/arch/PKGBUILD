@@ -1,0 +1,32 @@
+pkgname=gearlever
+pkgver=$(sed -n "s/^[[:space:]]*version: '\([^']*\)'.*/\1/p" "$startdir/../../meson.build")
+pkgrel=1
+pkgdesc='Manage AppImages with ease'
+arch=('x86_64')
+url='https://gearlever.mijorus.it/'
+license=('GPL-3.0-or-later')
+depends=('7zip' 'binutils' 'dconf' 'fuse2' 'gtk4' 'hicolor-icon-theme'
+         'libadwaita' 'python-dbus' 'python-gobject' 'python-pyxdg'
+         'python-requests' 'squashfs-tools')
+makedepends=('gettext' 'glib2-devel' 'meson' 'python-pip' 'python-setuptools' 'python-wheel')
+optdepends=('dwarfs: support for DwarFS AppImages')
+source=('https://files.pythonhosted.org/packages/73/dc/83f3fa78a9c8a8fe119a70d040df67799094821d3cad511ee0987d544a10/ftputil-5.1.0.tar.gz'
+        'https://files.pythonhosted.org/packages/ca/01/46ec5a4780889da06f016553d1d18d804b3e0da570e4b1e50bd8d28c4a82/desktop_entry_lib-5.0-py3-none-any.whl')
+noextract=("${source[0]##*/}" "${source[1]##*/}")
+sha256sums=('e9e62d3fd307ef9c52e43b33fd92759fc94c04d8b5178f85f641b183906d4353'
+            'e60a0c2c5e42492dbe5378e596b1de87d1b1c4dc74d1f41998a164ee27a1226f')
+
+build() {
+    arch-meson "$startdir/../.." "$srcdir/build"
+    meson compile -C "$srcdir/build"
+}
+
+package() {
+    DESTDIR="$pkgdir" meson install -C "$srcdir/build" --no-rebuild
+
+    # Keep dependencies unavailable in the official Arch repos beside the app.
+    # The installed launcher adds this directory to Python's module search path.
+    python -m pip install --no-deps --no-index --no-build-isolation --no-compile \
+        --target "$pkgdir/usr/share/gearlever" \
+        "$srcdir/${source[0]##*/}" "$srcdir/${source[1]##*/}"
+}

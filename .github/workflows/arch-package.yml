@@ -1,0 +1,95 @@
+name: Arch Linux package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/arch-package.yml'
+      - 'packaging/arch/PKGBUILD'
+      - 'meson.build'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test package in Arch Linux
+        id: package
+        shell: bash
+        run: |
+          mkdir dist
+          docker run --rm -i \
+            -v "$PWD:/source:ro" -v "$PWD/dist:/dist" \
+            archlinux:base-devel bash -euxo pipefail -s -- "$(id -u):$(id -g)" <<'ARCH'
+          pacman -Syu --noconfirm --needed desktop-file-utils
+          useradd --create-home builder
+          install -d -o builder -g builder /build
+          tar -C /source --exclude=./.git --exclude=./dist -cf - . | tar -C /build -xf -
+          chown -R builder:builder /build
+
+          cd /build/packaging/arch
+          runuser -u builder -- makepkg --printsrcinfo > /tmp/gearlever.SRCINFO
+          mapfile -t dependencies < <(awk '$1 == "depends" || $1 == "makedepends" { print $3 }' /tmp/gearlever.SRCINFO)
+          test "${#dependencies[@]}" -gt 0
+          pacman -S --noconfirm --needed "${dependencies[@]}"
+          runuser -u builder -- makepkg --noconfirm --cleanbuild
+          packages=(gearlever-*.pkg.tar.zst)
+          test "${#packages[@]}" -eq 1
+          pacman -U --noconfirm "${packages[0]}"
+          desktop-file-validate /usr/share/applications/it.mijorus.gearlever.desktop
+          runuser -u builder -- env GSETTINGS_BACKEND=memory gearlever --help | grep -- --list-installed
+          install -m 644 "${packages[0]}" /dist/
+          chown "$1" /dist/"${packages[0]}"
+          ARCH
+
+          packages=(dist/gearlever-*.pkg.tar.zst)
+          name=${packages[0]##*/}
+          version=${name#gearlever-}
+          echo "tag=${version%-*-x86_64.pkg.tar.zst}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gearlever-arch-x86_64
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gearlever-release-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gearlever-arch-x86_64
+          path: dist
+      - name: Publish tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          packages=(dist/*.pkg.tar.zst)
+          name=${packages[0]##*/}
+          if gh release view "$RELEASE_TAG" --json assets > release.json; then
+            if jq -e --arg name "$name" '.assets | any(.name == $name)' release.json > /dev/null; then
+              echo "Release already contains $name."
+            else
+              gh release upload "$RELEASE_TAG" "${packages[0]}"
+            fi
+          else
+            gh release create "$RELEASE_TAG" "${packages[0]}" \
+              --target "$GITHUB_SHA" --title "Gear Lever $RELEASE_TAG" \
+              --notes "Arch Linux x86_64 package. Install the downloaded package with \`sudo pacman -U $name\`."
+          fi
